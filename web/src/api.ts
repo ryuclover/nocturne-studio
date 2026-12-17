@@ -162,6 +162,33 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
+  importYoutubeBatch: (payload: {
+    urlsText: string;
+    channelId: string;
+    destination: ImportDestination;
+    customName?: string;
+    tags?: string;
+    trimStart?: string;
+    trimEnd?: string;
+    delaySec?: number;
+    sliceOptions?: {
+      mode?: 'hybrid' | 'silence' | 'fixed';
+      noiseDb?: number;
+      minSilenceSec?: number;
+      minTrackSec?: number;
+      maxTrackSec?: number;
+    };
+  }) =>
+    request<{
+      jobs: JobInfo[];
+      acceptedCount: number;
+      skippedDuplicates: number;
+      invalidUrls: Array<{ url: string; error: string }>;
+    }>('/api/import/youtube/batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
   saveYoutubeCookies: (content: string) =>
     request<{ ok: boolean; hasCookies: boolean }>('/api/import/youtube/cookies', {
       method: 'POST',

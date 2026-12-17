@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  Clock,
   Cookie,
   Download,
   ExternalLink,
@@ -37,64 +38,112 @@ const DEST_OPTIONS: Array<{
   id: ImportDestination;
   label: string;
   hint: string;
-  targetTab: 'slicer' | 'media';
   icon: typeof Music;
 }> = [
   {
     id: 'video_loop',
     label: 'Loop de Vídeo (1080p MP4)',
     hint: 'Salva em Mídias & Loops como base visual para seus mixes',
-    targetTab: 'media',
     icon: Film,
   },
   {
     id: 'overlay',
     label: 'Overlay Visual (Chuva / Partículas)',
     hint: 'Salva em Overlays para mesclar por cima do fundo no FFmpeg',
-    targetTab: 'media',
     icon: Layers,
   },
   {
     id: 'ambient',
     label: 'Som Ambiente (Áudio MP3)',
     hint: 'Salva em Sons Ambiente (chuva, vinil, fogueira, vento)',
-    targetTab: 'media',
     icon: Volume2,
   },
   {
     id: 'track',
     label: 'Música (Faixa única MP3)',
     hint: 'Salva direto no Mini Banco de Músicas do canal',
-    targetTab: 'slicer',
     icon: Music,
   },
   {
     id: 'track_slice',
     label: 'Pack Longo → Fatiar Automático',
     hint: 'Baixa o áudio completo e corta automaticamente em várias faixas',
-    targetTab: 'slicer',
     icon: Scissors,
   },
   {
     id: 'image',
     label: 'Capa / Thumbnail (JPG)',
     hint: 'Baixa a imagem de capa em alta resolução para Imagens / Capas',
-    targetTab: 'media',
     icon: ImageIcon,
   },
 ];
 
+function parseYoutubeLinksClient(rawText: string): {
+  validUrls: string[];
+  duplicates: number;
+  invalidTokens: string[];
+} {
+  const tokens = rawText
+    .split(/[\s,;]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+
+  const seen = new Set<string>();
+  const validUrls: string[] = [];
+  const invalidTokens: string[] = [];
+  let duplicates = 0;
+
+  for (const tok of tokens) {
+    try {
+      const u = new URL(tok);
+      if (u.protocol !== 'https:') {
+        invalidTokens.push(tok);
+        continue;
+      }
+      const host = u.hostname.toLowerCase().replace(/^www\./, '').replace(/^m\./, '');
+      let vid = '';
+      if (host === 'youtu.be') {
+        vid = u.pathname.replace(/^\/+/, '').split('/')[0] ?? '';
+      } else if (host === 'youtube.com' || host === 'music.youtube.com') {
+        if (u.pathname === '/watch') vid = u.searchParams.get('v') ?? '';
+        else if (
+          u.pathname.startsWith('/shorts/') ||
+          u.pathname.startsWith('/live/') ||
+          u.pathname.startsWith('/embed/')
+        ) {
+          vid = u.pathname.replace(/^\/+/, '').split('/')[1] ?? '';
+        }
+      }
+      if (!/^[\w-]{11}$/.test(vid)) {
+        invalidTokens.push(tok);
+        continue;
+      }
+      const canonical = `https://www.youtube.com/watch?v=${vid}`;
+      if (seen.has(canonical)) {
+        duplicates++;
+      } else {
+        seen.add(canonical);
+        validUrls.push(canonical);
+      }
+    } catch {
+      invalidTokens.push(tok);
+    }
+  }
+
+  return { validUrls, duplicates, invalidTokens };
+}
+
 export function YoutubeImportView({ channels, selectedChannelId, latestJob, onRefresh, onNavigateTab }: Props) {
   const defaultChan = selectedChannelId !== 'all' ? selectedChannelId : channels[0]?.id || '';
   const [channelId, setChannelId] = useState(defaultChan);
-  const [url, setUrl] = useState('');
+  const [urlsText, setUrlsText] = useState('');
   const [destination, setDestination] = useState<ImportDestination>('video_loop');
   const [customName, setCustomName] = useState('');
   const [tags, setTags] = useState('');
   const [trimStart, setTrimStart] = useState('');
   const [trimEnd, setTrimEnd] = useState('');
+  const [delaySec, setDelaySec] = useState(5);
 
-  // Slice options when destination === 'track_slice'
   const [sliceMode, setSliceMode] = useState<'hybrid' | 'silence' | 'fixed'>('hybrid');
   const [noiseDb, setNoiseDb] = useState(-35);
   const [minSilenceSec, setMinSilenceSec] = useState(1.5);
@@ -105,15 +154,15 @@ export function YoutubeImportView({ channels, selectedChannelId, latestJob, onRe
   const [probeInfo, setProbeInfo] = useState<YoutubeProbeInfo | null>(null);
   const [probing, setProbing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [jobs, setJobs] = useState<JobInfo[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
-  // Optional cookies drawer
   const [showCookies, setShowCookies] = useState(false);
   const [cookiesText, setCookiesText] = useState('');
   const [savingCookies, setSavingCookies] = useState(false);
+
+  const parsedLinks = useMemo(() => parseYoutubeLinksClient(urlsText), [urlsText]);
 
   const loadImportData = useCallback(async () => {
     const [st, jb] = await Promise.all([api.getYoutubeImportStatus(), api.getImportJobs()]);
@@ -133,27 +182,27 @@ export function YoutubeImportView({ channels, selectedChannelId, latestJob, onRe
     if (!latestJob || latestJob.type !== 'import') return;
     setJobs((prev) => {
       const idx = prev.findIndex((j) => j.id === latestJob.id);
-      if (idx === -1) return [latestJob, ...prev].slice(0, 20);
+      if (idx === -1) return [latestJob, ...prev].slice(0, 50);
       const copy = [...prev];
       copy[idx] = latestJob;
       return copy;
     });
     if (latestJob.status === 'completed' || latestJob.status === 'failed') {
       void onRefresh();
-      void loadImportData();
     }
-  }, [latestJob, onRefresh, loadImportData]);
+  }, [latestJob, onRefresh]);
 
-  const handleProbe = async () => {
-    if (!url.trim()) return;
+  const handleProbeFirst = async () => {
+    const targetUrl = parsedLinks.validUrls[0];
+    if (!targetUrl) return;
     setProbing(true);
     setErrorMsg(null);
     setInfoMsg(null);
     setProbeInfo(null);
     try {
-      const res = await api.probeYoutube(url);
+      const res = await api.probeYoutube(targetUrl);
       setProbeInfo(res.info);
-      if (!customName.trim()) {
+      if (!customName.trim() && parsedLinks.validUrls.length === 1) {
         setCustomName(res.info.title);
       }
     } catch (e) {
@@ -163,31 +212,41 @@ export function YoutubeImportView({ channels, selectedChannelId, latestJob, onRe
     }
   };
 
-  const handleImport = async (e: React.FormEvent) => {
+  const handleImportBatch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!url.trim() || !channelId) return;
+    if (parsedLinks.validUrls.length === 0 || !channelId) return;
     setSubmitting(true);
     setErrorMsg(null);
     setInfoMsg(null);
     try {
-      const res = await api.importYoutube({
-        url: url.trim(),
+      const res = await api.importYoutubeBatch({
+        urlsText,
         channelId,
         destination,
-        customName: customName.trim() || undefined,
+        customName: parsedLinks.validUrls.length === 1 ? customName.trim() || undefined : undefined,
         tags: tags.trim() || undefined,
         trimStart: trimStart.trim() || undefined,
         trimEnd: trimEnd.trim() || undefined,
+        delaySec,
         sliceOptions:
           destination === 'track_slice'
             ? { mode: sliceMode, noiseDb, minSilenceSec, minTrackSec, maxTrackSec }
             : undefined,
       });
-      setActiveJobId(res.job.id);
-      setJobs((prev) => [res.job, ...prev]);
-      setInfoMsg('Importação enviada para a fila! Acompanhe o progresso abaixo.');
+      setJobs((prev) => [...res.jobs.reverse(), ...prev].slice(0, 50));
+      setUrlsText('');
+      setCustomName('');
+      setProbeInfo(null);
+      const extraParts: string[] = [];
+      if (res.skippedDuplicates > 0) extraParts.push(`${res.skippedDuplicates} duplicado(s) ignorado(s)`);
+      if (res.invalidUrls.length > 0) extraParts.push(`${res.invalidUrls.length} inválido(s)`);
+      setInfoMsg(
+        `${res.acceptedCount} link(s) colocado(s) na fila! Eles serão baixados um por vez com calma (${delaySec}s de pausa entre itens).${
+          extraParts.length ? ` (${extraParts.join(', ')})` : ''
+        }`
+      );
     } catch (e) {
-      setErrorMsg(e instanceof Error ? e.message : 'Falha ao iniciar importação.');
+      setErrorMsg(e instanceof Error ? e.message : 'Falha ao enfileirar links.');
     } finally {
       setSubmitting(false);
     }
@@ -209,15 +268,18 @@ export function YoutubeImportView({ channels, selectedChannelId, latestJob, onRe
     }
   };
 
-  const currentJob = activeJobId ? jobs.find((j) => j.id === activeJobId) : jobs[0];
   const selectedDestMeta = DEST_OPTIONS.find((d) => d.id === destination)!;
+  const activeJob = jobs.find((j) => j.status === 'running') || jobs.find((j) => j.status === 'pending') || jobs[0];
+  const pendingCount = jobs.filter((j) => j.status === 'pending').length;
+  const runningCount = jobs.filter((j) => j.status === 'running').length;
+  const doneCount = jobs.filter((j) => j.status === 'completed').length;
 
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Main Import Card */}
+        {/* Main Multi-Link Import Card */}
         <form
-          onSubmit={handleImport}
+          onSubmit={handleImportBatch}
           className="lg:col-span-8 bg-zinc-900/60 border border-zinc-800 rounded-2xl p-5 space-y-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -226,9 +288,9 @@ export function YoutubeImportView({ channels, selectedChannelId, latestJob, onRe
                 <Youtube className="w-5 h-5 text-red-400" />
               </div>
               <div>
-                <h3 className="text-sm font-semibold text-white">Importar Conteúdo do YouTube</h3>
+                <h3 className="text-sm font-semibold text-white">Importar Links do YouTube em Fila</h3>
                 <p className="text-xs text-zinc-400">
-                  Baixe vídeos, overlays, sons ambiente ou áudios próprios/CC diretamente para a biblioteca do canal.
+                  Cole 1 ou vários links de uma vez. O sistema reconhece automaticamente e baixa um por um com calma.
                 </p>
               </div>
             </div>
@@ -258,25 +320,52 @@ export function YoutubeImportView({ channels, selectedChannelId, latestJob, onRe
             </div>
           </div>
 
-          {/* URL Input + Probe */}
-          <div className="flex flex-col sm:flex-row gap-2 text-xs">
-            <input
-              type="url"
-              required
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              placeholder="https://www.youtube.com/watch?v=..."
-              className="flex-1 bg-zinc-950 border border-zinc-800 focus:border-indigo-500 rounded-xl px-3.5 py-2.5 text-sm text-zinc-100 outline-none"
-            />
-            <button
-              type="button"
-              onClick={handleProbe}
-              disabled={probing || !url.trim()}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-medium disabled:opacity-40"
-            >
-              {probing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
-              Analisar Link
-            </button>
+          {/* Multi-Link Textarea + Live Recognition Pill */}
+          <div className="space-y-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-zinc-400">Links do YouTube (um por linha, espaço ou vírgula)</span>
+              <div className="flex items-center gap-2">
+                {parsedLinks.validUrls.length > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-950/70 border border-emerald-800 text-emerald-300 font-medium">
+                    {parsedLinks.validUrls.length} link{parsedLinks.validUrls.length > 1 ? 's' : ''} reconhecido
+                    {parsedLinks.validUrls.length > 1 ? 's' : ''}
+                  </span>
+                )}
+                {parsedLinks.duplicates > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400">
+                    {parsedLinks.duplicates} duplicado{parsedLinks.duplicates > 1 ? 's' : ''}
+                  </span>
+                )}
+                {parsedLinks.invalidTokens.length > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-950/70 border border-amber-800 text-amber-300">
+                    {parsedLinks.invalidTokens.length} inválido{parsedLinks.invalidTokens.length > 1 ? 's' : ''}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2 items-stretch">
+              <textarea
+                rows={4}
+                value={urlsText}
+                onChange={(e) => setUrlsText(e.target.value)}
+                placeholder={
+                  'https://www.youtube.com/watch?v=...\nhttps://youtu.be/...\nhttps://www.youtube.com/watch?v=...'
+                }
+                className="flex-1 bg-zinc-950 border border-zinc-800 focus:border-indigo-500 rounded-xl px-3.5 py-2.5 text-xs font-mono text-zinc-100 outline-none"
+              />
+              {parsedLinks.validUrls.length === 1 && (
+                <button
+                  type="button"
+                  onClick={handleProbeFirst}
+                  disabled={probing}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-medium disabled:opacity-40 self-start"
+                >
+                  {probing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+                  Analisar
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Probe Preview */}
@@ -293,14 +382,13 @@ export function YoutubeImportView({ channels, selectedChannelId, latestJob, onRe
                 <p className="font-semibold text-zinc-100 truncate">{probeInfo.title}</p>
                 <p className="text-zinc-400">
                   {probeInfo.uploader || 'Canal'} • Duração: {formatDuration(probeInfo.durationSec)}
-                  {probeInfo.license ? ` • ${probeInfo.license}` : ''}
                 </p>
               </div>
             </div>
           )}
 
-          {/* Destination & Channel */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          {/* Destination, Channel & Calm Pacing */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
             <label className="space-y-1">
               <span className="text-zinc-400 block">Canal de Destino</span>
               <select
@@ -308,6 +396,7 @@ export function YoutubeImportView({ channels, selectedChannelId, latestJob, onRe
                 onChange={(e) => setChannelId(e.target.value)}
                 className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-zinc-100"
               >
+                {channels.length === 0 && <option value="">Crie um canal primeiro</option>}
                 {channels.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
@@ -330,6 +419,22 @@ export function YoutubeImportView({ channels, selectedChannelId, latestJob, onRe
                 ))}
               </select>
             </label>
+
+            <label className="space-y-1">
+              <span className="text-zinc-400 block">Pausa entre downloads</span>
+              <select
+                value={delaySec}
+                onChange={(e) => setDelaySec(Number(e.target.value))}
+                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-zinc-100"
+              >
+                <option value={0}>Sem pausa (0s)</option>
+                <option value={3}>Rápida (3s)</option>
+                <option value={5}>Calma (5s — Recomendado)</option>
+                <option value={10}>Suave (10s)</option>
+                <option value={20}>Bem devagar (20s)</option>
+                <option value={30}>Muito devagar (30s)</option>
+              </select>
+            </label>
           </div>
 
           <p className="text-[11px] text-zinc-400 bg-zinc-950/60 border border-zinc-800/80 rounded-lg px-3 py-2">
@@ -339,12 +444,15 @@ export function YoutubeImportView({ channels, selectedChannelId, latestJob, onRe
           {/* Optional Metadata & Trim */}
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
             <label className="sm:col-span-2 space-y-1">
-              <span className="text-zinc-400 block">Nome na Biblioteca (opcional)</span>
+              <span className="text-zinc-400 block">
+                {parsedLinks.validUrls.length > 1 ? 'Nome (automático por vídeo em lote)' : 'Nome na Biblioteca (opcional)'}
+              </span>
               <input
                 value={customName}
+                disabled={parsedLinks.validUrls.length > 1}
                 onChange={(e) => setCustomName(e.target.value)}
-                placeholder="Usa o título do vídeo se vazio"
-                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-zinc-100"
+                placeholder="Usa o título original de cada vídeo"
+                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-zinc-100 disabled:opacity-40"
               />
             </label>
 
@@ -443,8 +551,8 @@ export function YoutubeImportView({ channels, selectedChannelId, latestJob, onRe
           {showCookies && (
             <div className="p-3.5 rounded-xl bg-zinc-950 border border-zinc-700 space-y-2.5 text-xs">
               <p className="text-zinc-300">
-                Se o YouTube pedir verificação anti-bot no IP da nuvem (Daytona), exporte seus cookies no formato Netscape (
-                <code>cookies.txt</code>) e cole abaixo:
+                Se o YouTube pedir verificação anti-bot, exporte seus cookies no formato Netscape (<code>cookies.txt</code>)
+                e cole abaixo:
               </p>
               <textarea
                 rows={4}
@@ -491,53 +599,79 @@ export function YoutubeImportView({ channels, selectedChannelId, latestJob, onRe
 
           <div className="flex items-center justify-between gap-3 pt-1">
             <span className="text-[11px] text-zinc-500">
-              Dica: prefira áudios próprios, Creative Commons ou visuais livres para evitar Content ID.
+              Os itens rodam em fila sequencial (1 por vez) para não sobrecarregar o servidor.
             </span>
             <button
               type="submit"
-              disabled={submitting || !url.trim() || !channelId || ytStatus?.available === false}
+              disabled={
+                submitting ||
+                parsedLinks.validUrls.length === 0 ||
+                !channelId ||
+                ytStatus?.available === false
+              }
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white text-xs font-semibold transition shrink-0"
             >
               {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-              Baixar & Salvar na Biblioteca
+              {parsedLinks.validUrls.length > 1
+                ? `Enfileirar ${parsedLinks.validUrls.length} Links na Fila`
+                : 'Baixar & Salvar na Biblioteca'}
             </button>
           </div>
         </form>
 
-        {/* Live Progress & Quick Library Links */}
+        {/* Live Queue Summary Panel */}
         <div className="lg:col-span-4 space-y-4">
-          <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-5 space-y-3 text-xs">
-            <h4 className="text-sm font-semibold text-white">Status da Importação</h4>
-            {!currentJob ? (
-              <p className="text-zinc-500">Nenhuma importação executada ainda.</p>
+          <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-5 space-y-4 text-xs">
+            <h4 className="text-sm font-semibold text-white">Fila de Downloads</h4>
+
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-2.5">
+                <span className="block text-base font-bold text-amber-300">{pendingCount}</span>
+                <span className="text-[11px] text-zinc-500">Na fila</span>
+              </div>
+              <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-2.5">
+                <span className="block text-base font-bold text-indigo-400">{runningCount}</span>
+                <span className="text-[11px] text-zinc-500">Baixando</span>
+              </div>
+              <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-2.5">
+                <span className="block text-base font-bold text-emerald-400">{doneCount}</span>
+                <span className="text-[11px] text-zinc-500">Prontos</span>
+              </div>
+            </div>
+
+            {!activeJob ? (
+              <p className="text-zinc-500">Nenhum download na fila ainda.</p>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-2 pt-2 border-t border-zinc-800">
                 <div className="flex items-center justify-between">
                   <span className="inline-flex items-center gap-1.5 text-zinc-200 font-medium">
-                    {currentJob.status === 'running' && <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-400" />}
-                    {currentJob.status === 'completed' && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />}
-                    {currentJob.status === 'failed' && <AlertCircle className="w-3.5 h-3.5 text-red-400" />}
-                    {currentJob.status === 'completed'
-                      ? 'Concluído!'
-                      : currentJob.status === 'failed'
+                    {activeJob.status === 'running' && <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-400" />}
+                    {activeJob.status === 'pending' && <Clock className="w-3.5 h-3.5 text-amber-400" />}
+                    {activeJob.status === 'completed' && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />}
+                    {activeJob.status === 'failed' && <AlertCircle className="w-3.5 h-3.5 text-red-400" />}
+                    {activeJob.status === 'completed'
+                      ? 'Último concluído'
+                      : activeJob.status === 'failed'
                         ? 'Falhou'
-                        : 'Processando...'}
+                        : activeJob.status === 'pending'
+                          ? 'Aguardando na fila'
+                          : 'Baixando agora'}
                   </span>
-                  <span className="text-zinc-400">{currentJob.progress}%</span>
+                  <span className="text-zinc-400">{activeJob.progress}%</span>
                 </div>
                 <div className="w-full bg-zinc-800 h-2 rounded-full overflow-hidden">
                   <div
                     className={`h-full transition-all ${
-                      currentJob.status === 'failed'
+                      activeJob.status === 'failed'
                         ? 'bg-red-500'
-                        : currentJob.status === 'completed'
+                        : activeJob.status === 'completed'
                           ? 'bg-emerald-500'
                           : 'bg-indigo-500'
                     }`}
-                    style={{ width: `${currentJob.progress}%` }}
+                    style={{ width: `${activeJob.progress}%` }}
                   />
                 </div>
-                <p className="text-zinc-400 break-words">{currentJob.error || currentJob.message}</p>
+                <p className="text-zinc-400 break-words">{activeJob.error || activeJob.message}</p>
               </div>
             )}
 
@@ -547,26 +681,26 @@ export function YoutubeImportView({ channels, selectedChannelId, latestJob, onRe
                 onClick={() => onNavigateTab('media')}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200"
               >
-                <ExternalLink className="w-3.5 h-3.5" /> Abrir Mídias & Loops
+                <ExternalLink className="w-3.5 h-3.5" /> Mídias & Loops
               </button>
               <button
                 type="button"
                 onClick={() => onNavigateTab('slicer')}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200"
               >
-                <ExternalLink className="w-3.5 h-3.5" /> Abrir Banco de Músicas
+                <ExternalLink className="w-3.5 h-3.5" /> Banco de Músicas
               </button>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Recent Import History */}
+      {/* Queue & History Table */}
       <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl overflow-hidden">
         <div className="px-5 py-3.5 border-b border-zinc-800 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-white">Importações Recentes ({jobs.length})</h3>
+          <h3 className="text-sm font-semibold text-white">Fila & Histórico de Importações ({jobs.length})</h3>
         </div>
-        <div className="divide-y divide-zinc-800/70 text-xs">
+        <div className="divide-y divide-zinc-800/70 text-xs max-h-96 overflow-y-auto">
           {jobs.length === 0 ? (
             <div className="px-5 py-8 text-center text-zinc-500">Nenhuma importação realizada ainda.</div>
           ) : (
@@ -587,7 +721,7 @@ export function YoutubeImportView({ channels, selectedChannelId, latestJob, onRe
                     summary = `${res.title} → salva em Mídias & Loops (${res.destination})`;
                   }
                 } catch {
-                  // fallback to job.message
+                  // fallback
                 }
               }
               return (
@@ -602,14 +736,18 @@ export function YoutubeImportView({ channels, selectedChannelId, latestJob, onRe
                         ? 'bg-emerald-950/60 text-emerald-300 border border-emerald-800'
                         : job.status === 'failed'
                           ? 'bg-red-950/60 text-red-300 border border-red-800'
-                          : 'bg-indigo-950/60 text-indigo-300 border border-indigo-800'
+                          : job.status === 'pending'
+                            ? 'bg-amber-950/60 text-amber-300 border border-amber-800'
+                            : 'bg-indigo-950/60 text-indigo-300 border border-indigo-800'
                     }`}
                   >
                     {job.status === 'completed'
                       ? 'Concluído'
                       : job.status === 'failed'
                         ? 'Erro'
-                        : `${job.progress}%`}
+                        : job.status === 'pending'
+                          ? 'Na fila'
+                          : `${job.progress}%`}
                   </span>
                 </div>
               );

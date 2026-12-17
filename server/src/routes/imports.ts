@@ -105,7 +105,123 @@ importsRouter.post('/import/youtube/cookies', (req, res) => {
 importsRouter.get('/import/jobs', (_req, res) => {
   const db = getDb();
   const jobs = db
-    .prepare(`SELECT * FROM jobs WHERE type = 'import' ORDER BY created_at DESC LIMIT 20`)
+    .prepare(`SELECT * FROM jobs WHERE type = 'import' ORDER BY created_at DESC LIMIT 50`)
     .all() as unknown as JobRow[];
   res.json({ jobs });
+});
+
+function extractRawUrls(input: unknown, inputList: unknown): string[] {
+  const rawTokens: string[] = [];
+  if (Array.isArray(inputList)) {
+    for (const item of inputList) {
+      if (typeof item === 'string' && item.trim()) rawTokens.push(item.trim());
+    }
+  }
+  if (typeof input === 'string' && input.trim()) {
+    for (const part of input.split(/[\s,;]+/)) {
+      const trimmed = part.trim();
+      if (trimmed) rawTokens.push(trimmed);
+    }
+  }
+  return rawTokens;
+}
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+importsRouter.post('/import/youtube/batch', (req, res) => {
+  const db = getDb();
+  const body = req.body ?? {};
+  const channelId = typeof body.channelId === 'string' ? body.channelId : '';
+  const destination = body.destination as ImportDestination;
+
+  if (!channelId) {
+    res.status(400).json({ error: 'channelId é obrigatório.' });
+    return;
+  }
+  const channelExists = db.prepare('SELECT id FROM channels WHERE id = ?').get(channelId);
+  if (!channelExists) {
+    res.status(404).json({ error: 'Canal não encontrado.' });
+    return;
+  }
+  if (!VALID_DESTINATIONS.has(destination)) {
+    res.status(400).json({ error: 'Destino de biblioteca inválido.' });
+    return;
+  }
+
+  const rawTokens = extractRawUrls(body.urlsText, body.urls);
+  if (rawTokens.length === 0) {
+    res.status(400).json({ error: 'Cole ao menos um link do YouTube.' });
+    return;
+  }
+
+  const seen = new Set<string>();
+  const validUrls: string[] = [];
+  const invalidUrls: Array<{ url: string; error: string }> = [];
+  let skippedDuplicates = 0;
+
+  for (const token of rawTokens) {
+    try {
+      const clean = canonicalizeYoutubeUrl(token);
+      if (seen.has(clean)) {
+        skippedDuplicates++;
+        continue;
+      }
+      seen.add(clean);
+      validUrls.push(clean);
+    } catch (err) {
+      invalidUrls.push({ url: token, error: err instanceof Error ? err.message : 'URL inválida.' });
+    }
+  }
+
+  if (validUrls.length === 0) {
+    res.status(400).json({
+      error: invalidUrls[0]?.error || 'Nenhum link válido do YouTube foi reconhecido.',
+      invalidUrls,
+    });
+    return;
+  }
+
+  const delaySec = Math.max(0, Math.min(60, Number(body.delaySec ?? 5) || 0));
+  const jobs: JobRow[] = [];
+
+  validUrls.forEach((cleanUrl, idx) => {
+    const job = jobQueue.enqueue(
+      'import',
+      channelId,
+      `Na fila (${idx + 1}/${validUrls.length}): ${cleanUrl}`,
+      async (updateProgress) => {
+        if (idx > 0 && delaySec > 0) {
+          updateProgress(2, `Aguardando ${delaySec}s antes do próximo download...`);
+          await sleepMs(delaySec * 1000);
+        }
+        return downloadYoutubeToLibrary(
+          db,
+          {
+            url: cleanUrl,
+            channelId,
+            destination,
+            customName:
+              validUrls.length === 1 && typeof body.customName === 'string'
+                ? body.customName
+                : undefined,
+            tags: typeof body.tags === 'string' ? body.tags : undefined,
+            trimStart: typeof body.trimStart === 'string' ? body.trimStart : undefined,
+            trimEnd: typeof body.trimEnd === 'string' ? body.trimEnd : undefined,
+            sliceOptions: body.sliceOptions,
+          },
+          updateProgress
+        );
+      }
+    );
+    jobs.push(job);
+  });
+
+  res.status(202).json({
+    jobs,
+    acceptedCount: validUrls.length,
+    skippedDuplicates,
+    invalidUrls,
+  });
 });
