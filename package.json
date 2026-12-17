@@ -1,0 +1,18 @@
+{
+  "name": "nocturne-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Estação de automação de canais dark de música com FFmpeg, fatiador automático e Kanban multi-canal",
+  "scripts": {
+    "install:all": "npm install && npm --prefix server install && npm --prefix web install",
+    "dev:server": "npm --prefix server run dev",
+    "dev:web": "npm --prefix web run dev",
+    "dev": "concurrently -n API,WEB -c cyan,magenta \"npm run dev:server\" \"npm run dev:web\"",
+    "build": "npm --prefix server run build && npm --prefix web run build",
+    "start": "node server/dist/index.js",
+    "test:e2e": "node server/scripts/verify-e2e.mjs"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
