@@ -84,6 +84,7 @@ function parseYoutubeLinksClient(rawText: string): {
   invalidTokens: string[];
 } {
   const tokens = rawText
+    .replace(/(https?:\/\/)/gi, '\n$1')
     .split(/[\s,;]+/)
     .map((t) => t.trim())
     .filter(Boolean);

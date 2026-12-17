@@ -110,18 +110,25 @@ importsRouter.get('/import/jobs', (_req, res) => {
   res.json({ jobs });
 });
 
+function splitGluedUrls(text: string): string[] {
+  return text
+    .replace(/(https?:\/\/)/gi, '\n$1')
+    .split(/[\s,;]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+}
+
 function extractRawUrls(input: unknown, inputList: unknown): string[] {
   const rawTokens: string[] = [];
   if (Array.isArray(inputList)) {
     for (const item of inputList) {
-      if (typeof item === 'string' && item.trim()) rawTokens.push(item.trim());
+      if (typeof item === 'string' && item.trim()) {
+        rawTokens.push(...splitGluedUrls(item));
+      }
     }
   }
   if (typeof input === 'string' && input.trim()) {
-    for (const part of input.split(/[\s,;]+/)) {
-      const trimmed = part.trim();
-      if (trimmed) rawTokens.push(trimmed);
-    }
+    rawTokens.push(...splitGluedUrls(input));
   }
   return rawTokens;
 }
