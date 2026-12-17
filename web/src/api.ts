@@ -1,5 +1,6 @@
 import type {
   Channel,
+  ImportDestination,
   JobInfo,
   MediaAsset,
   MediaKind,
@@ -7,6 +8,8 @@ import type {
   SystemStatus,
   Track,
   VideoCard,
+  YoutubeImportStatus,
+  YoutubeProbeInfo,
 } from './types';
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
@@ -130,4 +133,40 @@ export const api = {
   getSystemStatus: () => request<SystemStatus>('/api/system/status'),
   cleanupPublished: () =>
     request<{ cleanedCount: number; freedBytes: number }>('/api/system/cleanup-published', { method: 'POST' }),
+
+  getYoutubeImportStatus: () => request<YoutubeImportStatus>('/api/import/youtube/status'),
+  probeYoutube: (url: string) =>
+    request<{ info: YoutubeProbeInfo }>('/api/import/youtube/probe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+    }),
+  importYoutube: (payload: {
+    url: string;
+    channelId: string;
+    destination: ImportDestination;
+    customName?: string;
+    tags?: string;
+    trimStart?: string;
+    trimEnd?: string;
+    sliceOptions?: {
+      mode?: 'hybrid' | 'silence' | 'fixed';
+      noiseDb?: number;
+      minSilenceSec?: number;
+      minTrackSec?: number;
+      maxTrackSec?: number;
+    };
+  }) =>
+    request<{ job: JobInfo }>('/api/import/youtube', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  saveYoutubeCookies: (content: string) =>
+    request<{ ok: boolean; hasCookies: boolean }>('/api/import/youtube/cookies', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content }),
+    }),
+  getImportJobs: () => request<{ jobs: JobInfo[] }>('/api/import/jobs'),
 };

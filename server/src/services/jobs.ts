@@ -22,7 +22,7 @@ class JobQueueManager {
     this.db = db;
   }
 
-  enqueue(type: 'slice' | 'render', targetId: string, initialMessage: string, runner: TaskRunner): JobRow {
+  enqueue(type: 'slice' | 'render' | 'import', targetId: string, initialMessage: string, runner: TaskRunner): JobRow {
     if (!this.db) throw new Error('JobQueueManager DB not attached');
     const id = uuidv4();
     const now = new Date().toISOString();

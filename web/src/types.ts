@@ -127,13 +127,31 @@ export interface VideoCard {
 
 export interface JobInfo {
   id: string;
-  type: 'slice' | 'render';
+  type: 'slice' | 'render' | 'import';
   target_id: string;
   status: 'pending' | 'running' | 'completed' | 'failed';
   progress: number;
   message: string;
   result_json: string | null;
   error: string | null;
+  created_at?: string;
+}
+
+export type ImportDestination = 'track' | 'track_slice' | 'video_loop' | 'overlay' | 'ambient' | 'image';
+
+export interface YoutubeProbeInfo {
+  title: string;
+  uploader: string;
+  durationSec: number;
+  thumbnailUrl: string;
+  webpageUrl: string;
+  license: string;
+}
+
+export interface YoutubeImportStatus {
+  available: boolean;
+  version: string;
+  hasCookies: boolean;
 }
 
 export interface SystemStatus {

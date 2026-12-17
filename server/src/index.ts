@@ -6,6 +6,7 @@ import { authRouter, requireAuthMiddleware } from './auth.js';
 import { closeDb, getDb } from './db.js';
 import { PROJECT_ROOT } from './paths.js';
 import { channelsRouter } from './routes/channels.js';
+import { importsRouter } from './routes/imports.js';
 import { mediaRouter } from './routes/media.js';
 import { systemRouter } from './routes/system.js';
 import { tracksRouter } from './routes/tracks.js';
@@ -25,6 +26,7 @@ export function startServer(port = Number(process.env.PORT) || 3001) {
   app.use('/api', requireAuthMiddleware);
 
   app.use('/api', channelsRouter);
+  app.use('/api', importsRouter);
   app.use('/api', tracksRouter);
   app.use('/api', mediaRouter);
   app.use('/api', videosRouter);

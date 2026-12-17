@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Cloud, Film, Kanban, Lock, LogOut, Moon, Scissors, Tv } from 'lucide-react';
+import { Cloud, Film, Kanban, Lock, LogOut, Moon, Scissors, Tv, Youtube } from 'lucide-react';
 import { api } from './api';
 import { ChannelsView } from './components/ChannelsView';
 import { KanbanBoard } from './components/KanbanBoard';
 import { MediaLibraryView } from './components/MediaLibraryView';
 import { SystemDeployView } from './components/SystemDeployView';
 import { TrackSlicerView } from './components/TrackSlicerView';
+import { YoutubeImportView } from './components/YoutubeImportView';
 import type { Channel, JobInfo, MediaAsset, StylePreset, SystemStatus, Track, VideoCard } from './types';
 
-type Tab = 'kanban' | 'slicer' | 'media' | 'channels' | 'system';
+type Tab = 'kanban' | 'slicer' | 'media' | 'import' | 'channels' | 'system';
 
 export function App() {
   const [tab, setTab] = useState<Tab>('kanban');
@@ -177,6 +178,7 @@ export function App() {
     { id: 'kanban', label: 'Kanban de Postagem', icon: Kanban },
     { id: 'slicer', label: 'Fatiador & Músicas', icon: Scissors },
     { id: 'media', label: 'Mídias & Loops', icon: Film },
+    { id: 'import', label: 'Importar YouTube', icon: Youtube },
     { id: 'channels', label: 'Canais & Presets', icon: Tv },
     { id: 'system', label: 'Nuvem & Sistema', icon: Cloud },
   ];
@@ -278,6 +280,15 @@ export function App() {
                 selectedChannelId={selectedChannelId}
                 mediaList={mediaList}
                 onRefresh={refreshAll}
+              />
+            )}
+            {tab === 'import' && (
+              <YoutubeImportView
+                channels={channels}
+                selectedChannelId={selectedChannelId}
+                latestJob={latestJob}
+                onRefresh={refreshAll}
+                onNavigateTab={setTab}
               />
             )}
             {tab === 'channels' && (

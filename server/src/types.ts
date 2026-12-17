@@ -101,7 +101,7 @@ export interface VideoTrackJoined {
 
 export interface JobRow {
   id: string;
-  type: 'slice' | 'render';
+  type: 'slice' | 'render' | 'import';
   target_id: string;
   status: 'pending' | 'running' | 'completed' | 'failed';
   progress: number;

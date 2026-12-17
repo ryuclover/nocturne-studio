@@ -109,7 +109,7 @@ function initSchema(db: DatabaseSync): void {
 
     CREATE TABLE IF NOT EXISTS jobs (
       id TEXT PRIMARY KEY,
-      type TEXT NOT NULL CHECK (type IN ('slice', 'render')),
+      type TEXT NOT NULL CHECK (type IN ('slice', 'render', 'import')),
       target_id TEXT NOT NULL,
       status TEXT NOT NULL CHECK (status IN ('pending', 'running', 'completed', 'failed')),
       progress INTEGER NOT NULL DEFAULT 0,
@@ -125,6 +125,40 @@ function initSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_videos_channel_status ON videos(channel_id, status, position);
     CREATE INDEX IF NOT EXISTS idx_video_tracks_video ON video_tracks(video_id, position);
   `);
+  migrateJobsTableIfNeeded(db);
+}
+
+function migrateJobsTableIfNeeded(db: DatabaseSync): void {
+  const row = db
+    .prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'jobs'`)
+    .get() as { sql?: string } | undefined;
+  if (!row?.sql || row.sql.includes("'import'")) return;
+
+  db.exec('BEGIN TRANSACTION;');
+  try {
+    db.exec(`
+      CREATE TABLE jobs_new (
+        id TEXT PRIMARY KEY,
+        type TEXT NOT NULL CHECK (type IN ('slice', 'render', 'import')),
+        target_id TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('pending', 'running', 'completed', 'failed')),
+        progress INTEGER NOT NULL DEFAULT 0,
+        message TEXT NOT NULL DEFAULT '',
+        result_json TEXT,
+        error TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      INSERT INTO jobs_new (id, type, target_id, status, progress, message, result_json, error, created_at, updated_at)
+      SELECT id, type, target_id, status, progress, message, result_json, error, created_at, updated_at FROM jobs;
+      DROP TABLE jobs;
+      ALTER TABLE jobs_new RENAME TO jobs;
+    `);
+    db.exec('COMMIT;');
+  } catch (err) {
+    db.exec('ROLLBACK;');
+    throw err;
+  }
 }
 
 function recoverOrphanedJobs(db: DatabaseSync): void {

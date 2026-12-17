@@ -13,6 +13,13 @@ if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v tmux >/dev/null 2>&1; the
   sudo apt-get install -y ffmpeg tmux
 fi
 
+if [[ ! -x "$HOME/.local/bin/yt-dlp" ]] && ! command -v yt-dlp >/dev/null 2>&1; then
+  echo "[Nocturne Studio] Instalando yt-dlp em $HOME/.local/bin/yt-dlp..."
+  mkdir -p "$HOME/.local/bin"
+  curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o "$HOME/.local/bin/yt-dlp"
+  chmod a+rx "$HOME/.local/bin/yt-dlp"
+fi
+
 echo "[Nocturne Studio] Verificando Node.js..."
 node -v
 ffmpeg -version | head -n 2
