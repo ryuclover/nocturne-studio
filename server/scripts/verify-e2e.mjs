@@ -40,12 +40,16 @@ try {
   assert.equal(statusRes.status, 200);
   const statusJson = await statusRes.json();
   assert.equal(statusJson.ok, true);
-  assert.equal(statusJson.counts.channels, 3);
+  assert.equal(statusJson.counts.channels, 0);
 
-  const channelsRes = await fetch(`${baseUrl}/api/channels`);
-  const { channels } = await channelsRes.json();
-  const channel = channels[0];
-  console.log(`   Using seeded channel: ${channel.name} (${channel.id})`);
+  const createChanRes = await fetch(`${baseUrl}/api/channels`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'E2E Test Channel', presetId: 'blue_hour_ambient' }),
+  });
+  assert.equal(createChanRes.status, 201);
+  const { channel } = await createChanRes.json();
+  console.log(`   Created test channel: ${channel.name} (${channel.id})`);
 
   console.log('2. Generating synthetic 22s multi-track audio pack + test cover image with ffmpeg...');
   const packPath = path.join(tempRoot, 'test_pack.mp3');

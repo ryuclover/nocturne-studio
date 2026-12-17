@@ -1,8 +1,6 @@
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { v4 as uuidv4 } from 'uuid';
 import { DIRS, ensureDataDirs } from './paths.js';
-import { getPresetById } from './presets.js';
 
 let _db: DatabaseSync | null = null;
 
@@ -15,7 +13,6 @@ export function getDb(): DatabaseSync {
   db.exec('PRAGMA foreign_keys = ON;');
   initSchema(db);
   recoverOrphanedJobs(db);
-  seedDefaultChannels(db);
   _db = db;
   return db;
 }
@@ -169,40 +166,4 @@ function recoverOrphanedJobs(db: DatabaseSync): void {
   db.prepare(
     `UPDATE videos SET status = 'queue', error_message = 'Render interrompido no reinício. Clique para re-renderizar.', render_progress = 0, updated_at = ? WHERE status = 'rendering'`
   ).run(now);
-}
-
-function seedDefaultChannels(db: DatabaseSync): void {
-  const row = db.prepare('SELECT COUNT(*) as c FROM channels').get() as { c: number };
-  if (row.c > 0) return;
-
-  const starters = [
-    { name: 'Blue Hour Nocturne', handle: '@bluehournocturne', presetId: 'blue_hour_ambient' },
-    { name: 'Midnight Noir 90s', handle: '@midnightnoir90s', presetId: 'noir_90s_vigilante' },
-    { name: 'PS2 Midnight Racing', handle: '@ps2midnight', presetId: 'ps2_midnight_racing' },
-  ];
-
-  const insert = db.prepare(`
-    INSERT INTO channels (
-      id, name, handle, preset_id, color, language, target_duration_min,
-      default_effects_json, seo_template_json, auto_clean_on_publish, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  const now = new Date().toISOString();
-  for (const s of starters) {
-    const preset = getPresetById(s.presetId);
-    insert.run(
-      uuidv4(),
-      s.name,
-      s.handle,
-      preset.id,
-      preset.badgeColor,
-      preset.language,
-      preset.defaultDurationMin,
-      JSON.stringify(preset.effects),
-      JSON.stringify(preset.seoTemplate),
-      1,
-      now
-    );
-  }
 }
