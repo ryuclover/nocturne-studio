@@ -1,4 +1,5 @@
 import type {
+  AppVersionInfo,
   Channel,
   ImportDestination,
   JobInfo,
@@ -22,7 +23,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  getAuthMe: () => request<{ authRequired: boolean; authenticated: boolean }>('/api/auth/me'),
+  getAuthMe: () => request<{ authRequired: boolean; authenticated: boolean; version?: AppVersionInfo }>('/api/auth/me'),
   login: (password: string) =>
     request<{ ok: boolean }>('/api/auth/login', {
       method: 'POST',

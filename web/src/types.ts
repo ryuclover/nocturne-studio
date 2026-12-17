@@ -154,8 +154,15 @@ export interface YoutubeImportStatus {
   hasCookies: boolean;
 }
 
+export interface AppVersionInfo {
+  commit: string;
+  commitCount: number;
+  builtAt: string;
+}
+
 export interface SystemStatus {
   ok: boolean;
+  version?: AppVersionInfo;
   ffmpeg: {
     ffmpegVersion: string;
     ffprobeAvailable: boolean;

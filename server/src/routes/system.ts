@@ -5,6 +5,7 @@ import { getDb } from '../db.js';
 import { DIRS } from '../paths.js';
 import { getFfmpegDiagnostics } from '../services/ffmpeg.js';
 import { jobEvents, jobQueue } from '../services/jobs.js';
+import { getAppVersion } from '../version.js';
 import { cleanVideoMp4File } from './videos.js';
 
 export const systemRouter = Router();
@@ -47,6 +48,7 @@ systemRouter.get('/system/status', async (_req, res) => {
 
   res.json({
     ok: true,
+    version: getAppVersion(),
     ffmpeg: diag,
     counts,
     storage,

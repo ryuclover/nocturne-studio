@@ -7,7 +7,16 @@ import { MediaLibraryView } from './components/MediaLibraryView';
 import { SystemDeployView } from './components/SystemDeployView';
 import { TrackSlicerView } from './components/TrackSlicerView';
 import { YoutubeImportView } from './components/YoutubeImportView';
-import type { Channel, JobInfo, MediaAsset, StylePreset, SystemStatus, Track, VideoCard } from './types';
+import type {
+  AppVersionInfo,
+  Channel,
+  JobInfo,
+  MediaAsset,
+  StylePreset,
+  SystemStatus,
+  Track,
+  VideoCard,
+} from './types';
 
 type Tab = 'kanban' | 'slicer' | 'media' | 'import' | 'channels' | 'system';
 
@@ -26,6 +35,7 @@ export function App() {
   const [authChecked, setAuthChecked] = useState(false);
   const [authRequired, setAuthRequired] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
+  const [versionInfo, setVersionInfo] = useState<AppVersionInfo | null>(null);
   const [passwordInput, setPasswordInput] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [loggingIn, setLoggingIn] = useState(false);
@@ -53,6 +63,7 @@ export function App() {
       .then((res) => {
         setAuthRequired(res.authRequired);
         setAuthenticated(res.authenticated);
+        if (res.version) setVersionInfo(res.version);
       })
       .catch(() => {
         setAuthRequired(false);
@@ -126,9 +137,15 @@ export function App() {
     );
   }
 
+  const versionLabel = versionInfo
+    ? `v#${versionInfo.commitCount} • ${versionInfo.commit}`
+    : sysStatus?.version
+      ? `v#${sysStatus.version.commitCount} • ${sysStatus.version.commit}`
+      : '';
+
   if (authRequired && !authenticated) {
     return (
-      <div className="min-h-screen bg-zinc-950 text-zinc-100 flex items-center justify-center p-4">
+      <div className="min-h-screen bg-zinc-950 text-zinc-100 flex items-center justify-center p-4 relative">
         <form
           onSubmit={handleLoginSubmit}
           className="w-full max-w-sm bg-zinc-900/70 border border-zinc-800 rounded-2xl p-6 space-y-4 shadow-2xl"
@@ -170,6 +187,11 @@ export function App() {
             {loggingIn ? 'Entrando...' : 'Entrar'}
           </button>
         </form>
+        {versionLabel && (
+          <span className="fixed bottom-3 right-4 text-[11px] font-mono text-zinc-500 bg-zinc-900/80 border border-zinc-800 px-2.5 py-1 rounded-full">
+            {versionLabel}
+          </span>
+        )}
       </div>
     );
   }
@@ -243,6 +265,14 @@ export function App() {
             >
               <LogOut className="w-3.5 h-3.5" /> Sair
             </button>
+          )}
+          {versionLabel && (
+            <div className="pt-1 flex justify-between items-center text-[10px] font-mono text-zinc-500">
+              <span>Versão:</span>
+              <span className="text-zinc-400 bg-zinc-900 border border-zinc-800 px-2 py-0.5 rounded-md">
+                {versionLabel}
+              </span>
+            </div>
           )}
         </div>
       </aside>

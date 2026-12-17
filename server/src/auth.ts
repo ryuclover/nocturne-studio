@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { Router } from 'express';
+import { getAppVersion } from './version.js';
 
 const COOKIE_NAME = 'nocturne_session';
 const SESSION_TTL_SEC = 30 * 24 * 60 * 60; // 30 days
@@ -67,14 +68,15 @@ function isHttpsRequest(req: Request): boolean {
 export const authRouter = Router();
 
 authRouter.get('/auth/me', (req, res) => {
+  const version = getAppVersion();
   const required = isAuthRequired();
   if (!required) {
-    res.json({ authRequired: false, authenticated: true });
+    res.json({ authRequired: false, authenticated: true, version });
     return;
   }
   const cookies = parseCookies(req);
   const authenticated = verifySessionToken(cookies[COOKIE_NAME]);
-  res.json({ authRequired: true, authenticated });
+  res.json({ authRequired: true, authenticated, version });
 });
 
 authRouter.post('/auth/login', (req, res) => {

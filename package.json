@@ -8,7 +8,7 @@
     "dev:server": "npm --prefix server run dev",
     "dev:web": "npm --prefix web run dev",
     "dev": "concurrently -n API,WEB -c cyan,magenta \"npm run dev:server\" \"npm run dev:web\"",
-    "build": "npm --prefix server run build && npm --prefix web run build",
+    "build": "node server/scripts/write-version.mjs && npm --prefix server run build && npm --prefix web run build",
     "start": "node server/dist/index.js",
     "test:e2e": "node server/scripts/verify-e2e.mjs"
   },
